@@ -1,0 +1,1 @@
+let me allow to change the text area with help of mouse and also i can change the size of the text with mouse (drag freature)
