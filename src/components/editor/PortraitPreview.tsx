@@ -3,6 +3,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { useCaptionsStore } from '../../store/captionsStore';
 import { SafeZoneGuide } from './SafeZoneGuide';
 import { ASPECT_RATIOS } from '../../utils/aspectRatioUtils';
+import { drawTransformedBackground, drawTransformedForeground } from '../../utils/videoTransform';
 
 interface PortraitPreviewProps {
   videoElement: HTMLVideoElement | null;
@@ -68,24 +69,7 @@ export const PortraitPreview: React.FC<PortraitPreviewProps> = ({ videoElement }
 
         // 2. Render Background Mode
         if (effects.backgroundMode === 'blur') {
-          ctx.save();
-          ctx.filter = 'blur(30px) brightness(0.65)';
-          const scaleBg = Math.max(
-            targetW / (videoElement.videoWidth || 1280),
-            targetH / (videoElement.videoHeight || 720)
-          );
-          const bgW = (videoElement.videoWidth || 1280) * scaleBg;
-          const bgH = (videoElement.videoHeight || 720) * scaleBg;
-          const bgX = (targetW - bgW) / 2;
-          const bgY = (targetH - bgH) / 2;
-          try {
-            ctx.drawImage(videoElement, bgX, bgY, bgW, bgH);
-          } catch {
-            // fallback black
-            ctx.fillStyle = '#000000';
-            ctx.fillRect(0, 0, targetW, targetH);
-          }
-          ctx.restore();
+          drawTransformedBackground(ctx, videoElement, targetW, targetH, effects);
         } else if (effects.backgroundMode === 'color') {
           ctx.fillStyle = effects.backgroundColor || '#000000';
           ctx.fillRect(0, 0, targetW, targetH);
@@ -124,28 +108,7 @@ export const PortraitPreview: React.FC<PortraitPreviewProps> = ({ videoElement }
 
         ctx.filter = filterStr;
 
-        // Source crop rectangle
-        const vW = videoElement.videoWidth || 1280;
-        const vH = videoElement.videoHeight || 720;
-        const sx = Math.max(0, crop.x);
-        const sy = Math.max(0, crop.y);
-        const sw = Math.min(crop.width || vW, vW - sx);
-        const sh = Math.min(crop.height || vH, vH - sy);
-
-        // Zoom calculation
-        const zoom = crop.zoom || 1.0;
-        const dw = targetW * zoom;
-        const dh = targetH * zoom;
-        const dx = (targetW - dw) / 2;
-        const dy = (targetH - dh) / 2;
-
-        if (sw > 0 && sh > 0) {
-          try {
-            ctx.drawImage(videoElement, sx, sy, sw, sh, dx, dy, dw, dh);
-          } catch {
-            // ignore
-          }
-        }
+        drawTransformedForeground(ctx, videoElement, targetW, targetH, crop, effects);
         ctx.restore();
 
         // 4. Vignette Effect

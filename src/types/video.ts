@@ -37,8 +37,9 @@ export interface VideoEffects {
   blur: number; // 0 to 20 px (default 0)
   vignette: number; // 0 to 100% (default 0)
   filterPreset: string; // 'none', 'vibrant', 'cinema', 'moody', 'warm', 'cool', 'bw', 'vintage'
-  rotation: number; // 0, 90, 180, 270
+  rotation: number; // angle in degrees (-180 to 180)
   flipHorizontal: boolean;
+  flipVertical: boolean;
   backgroundMode: BackgroundMode;
   backgroundColor: string; // hex color for 'color' mode
 }

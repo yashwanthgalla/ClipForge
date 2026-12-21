@@ -84,6 +84,7 @@ const defaultEffects: VideoEffects = {
   filterPreset: 'none',
   rotation: 0,
   flipHorizontal: false,
+  flipVertical: false,
   backgroundMode: 'blur',
   backgroundColor: '#000000',
 };

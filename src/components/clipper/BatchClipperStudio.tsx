@@ -12,6 +12,9 @@ import {
   Check,
   Film,
   RotateCcw,
+  RotateCw,
+  FlipHorizontal,
+  FlipVertical,
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +32,7 @@ import { AspectRatioType, BackgroundMode } from '../../types/video';
 import { AVAILABLE_FONTS } from '../text/TextOverlayEditor';
 import { formatTime, formatTimeLong } from '../../utils/timeUtils';
 import { executeExport } from '../../services/ffmpeg/ffmpegService';
+import { normalizeSignedAngle } from '../../utils/videoTransform';
 
 export const BatchClipperStudio: React.FC = () => {
   const {
@@ -463,6 +467,119 @@ export const BatchClipperStudio: React.FC = () => {
                   <span className="text-[11px] block">{item.label}</span>
                 </button>
               ))}
+            </div>
+
+            <div className="flex flex-col gap-2 pt-2 border-t border-zinc-800">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-zinc-400">Rotation & Direction:</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] text-purple-300">{effects.rotation || 0}°</span>
+                  {(effects.rotation !== 0 || effects.flipHorizontal || effects.flipVertical) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEffects({ rotation: 0, flipHorizontal: false, flipVertical: false })
+                      }
+                      className="text-[10px] text-zinc-400 hover:text-white underline underline-offset-2 transition"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEffects({ rotation: normalizeSignedAngle((effects.rotation || 0) - 90) })
+                  }
+                  title="Rotate 90° left"
+                  className="py-1.5 px-1 rounded-md border border-zinc-800 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>-90°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEffects({ rotation: normalizeSignedAngle((effects.rotation || 0) + 90) })
+                  }
+                  title="Rotate 90° right"
+                  className="py-1.5 px-1 rounded-md border border-zinc-800 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[10px] font-medium flex items-center justify-center gap-1 transition"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>+90°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEffects({ rotation: effects.rotation === 180 ? 0 : 180 })
+                  }
+                  title="Rotate 180° (upside down)"
+                  className={`py-1.5 px-1 rounded-md border text-[10px] font-medium transition ${
+                    Math.abs(effects.rotation || 0) === 180
+                      ? 'border-purple-500 bg-purple-600 text-white'
+                      : 'border-zinc-800 bg-zinc-800/60 text-zinc-300 hover:text-white hover:bg-zinc-700'
+                  }`}
+                >
+                  180°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEffects({ rotation: 0 })}
+                  title="Reset angle to 0°"
+                  className={`py-1.5 px-1 rounded-md border text-[10px] font-medium transition ${
+                    (effects.rotation || 0) === 0
+                      ? 'border-purple-500 bg-purple-500/20 text-white'
+                      : 'border-zinc-800 bg-zinc-800/60 text-zinc-300 hover:text-white hover:bg-zinc-700'
+                  }`}
+                >
+                  0°
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEffects({ flipHorizontal: !effects.flipHorizontal })}
+                  className={`py-1.5 px-2 rounded-md border text-[10px] font-medium flex items-center justify-center gap-1.5 transition ${
+                    effects.flipHorizontal
+                      ? 'border-purple-500 bg-purple-600 text-white'
+                      : 'border-zinc-800 bg-zinc-800/60 text-zinc-300 hover:text-white hover:bg-zinc-700'
+                  }`}
+                >
+                  <FlipHorizontal className="w-3.5 h-3.5" />
+                  <span>Flip Horizontal</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEffects({ flipVertical: !effects.flipVertical })}
+                  className={`py-1.5 px-2 rounded-md border text-[10px] font-medium flex items-center justify-center gap-1.5 transition ${
+                    effects.flipVertical
+                      ? 'border-purple-500 bg-purple-600 text-white'
+                      : 'border-zinc-800 bg-zinc-800/60 text-zinc-300 hover:text-white hover:bg-zinc-700'
+                  }`}
+                >
+                  <FlipVertical className="w-3.5 h-3.5" />
+                  <span>Flip Vertical</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="text-[10px] text-zinc-500 w-7">-180°</span>
+                <input
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  aria-label="Custom video rotation angle"
+                  value={effects.rotation || 0}
+                  onChange={(e) => setEffects({ rotation: Number(e.target.value) })}
+                  className="flex-1 h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500"
+                />
+                <span className="text-[10px] text-zinc-500 w-7 text-right">180°</span>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1 pt-2 border-t border-zinc-800">

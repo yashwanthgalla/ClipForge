@@ -5,6 +5,7 @@ import { ExportSettings } from '../../types/export';
 import { ASPECT_RATIOS } from '../../utils/aspectRatioUtils';
 import { interpolateCropAtTime } from '../../utils/cropUtils';
 import { createManagedObjectURL } from '../../utils/memoryUtils';
+import { drawTransformedBackground, drawTransformedForeground } from '../../utils/videoTransform';
 
 export interface RenderOptions {
   video: VideoMetadata;
@@ -223,20 +224,7 @@ export async function renderClipToBlob(options: RenderOptions): Promise<{ blob: 
       const vH = videoEl.videoHeight || 720;
 
       if (effects.backgroundMode === 'blur') {
-        ctx.save();
-        ctx.filter = 'blur(30px) brightness(0.65)';
-        const scaleBg = Math.max(targetWidth / vW, targetHeight / vH);
-        const bgW = vW * scaleBg;
-        const bgH = vH * scaleBg;
-        const bgX = (targetWidth - bgW) / 2;
-        const bgY = (targetHeight - bgH) / 2;
-        try {
-          ctx.drawImage(videoEl, bgX, bgY, bgW, bgH);
-        } catch {
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(0, 0, targetWidth, targetHeight);
-        }
-        ctx.restore();
+        drawTransformedBackground(ctx, videoEl, targetWidth, targetHeight, effects);
       } else if (effects.backgroundMode === 'color') {
         ctx.fillStyle = effects.backgroundColor || '#000000';
         ctx.fillRect(0, 0, targetWidth, targetHeight);
@@ -258,24 +246,7 @@ export async function renderClipToBlob(options: RenderOptions): Promise<{ blob: 
 
       ctx.filter = filterStr;
 
-      const sx = Math.max(0, cropAtFrame.x);
-      const sy = Math.max(0, cropAtFrame.y);
-      const sw = Math.min(cropAtFrame.width, vW - sx);
-      const sh = Math.min(cropAtFrame.height, vH - sy);
-
-      const zoom = cropAtFrame.zoom || 1.0;
-      const dw = targetWidth * zoom;
-      const dh = targetHeight * zoom;
-      const dx = (targetWidth - dw) / 2;
-      const dy = (targetHeight - dh) / 2;
-
-      if (sw > 0 && sh > 0) {
-        try {
-          ctx.drawImage(videoEl, sx, sy, sw, sh, dx, dy, dw, dh);
-        } catch {
-          // ignore
-        }
-      }
+      drawTransformedForeground(ctx, videoEl, targetWidth, targetHeight, cropAtFrame, effects);
       ctx.restore();
 
       // Vignette
