@@ -1,10 +1,12 @@
 import type { VideoMetadata, CropRect, CropKeyframe, VideoEffects, TextOverlay } from '../../types/video';
 import type { ClipSegment, AudioSettings } from '../../types/timeline';
+import type { AudioClipItem, AudioMixMode, AudioTrackAsset } from '../../types/audio';
 import type { SubtitleItem, CaptionStyle } from '../../types/captions';
 import type { ExportSettings } from '../../types/export';
 import { ASPECT_RATIOS } from '../../utils/aspectRatioUtils';
 import { interpolateCropAtTime } from '../../utils/cropUtils';
 import { createManagedObjectURL } from '../../utils/memoryUtils';
+import { getMusicStartOffset, renderSequenceToBuffer, sanitizeFileName } from '../../utils/audioEngine';
 import { drawFrame } from './drawFrame';
 
 export interface RenderOptions {
@@ -19,6 +21,14 @@ export interface RenderOptions {
   textOverlays: TextOverlay[];
   audioSettings: AudioSettings;
   exportSettings: ExportSettings;
+  customAudio?: {
+    clips: AudioClipItem[];
+    assets: Record<string, AudioTrackAsset>;
+    masterVolume: number;
+    loop: boolean;
+    mixMode: AudioMixMode;
+  };
+  customFileName?: string;
   onProgress: (progress: number, statusText: string) => void;
   shouldCancel: () => boolean;
 }
@@ -69,12 +79,20 @@ export async function renderClipToBlob(options: RenderOptions) {
   };
   const finish = (blob: Blob) => {
     const ext = blob.type.startsWith('video/mp4') ? 'mp4' : 'webm';
-    const name = segment.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const fileName = 'clipforge-' + name + '-' + exportSettings.aspectRatio.replace(':', 'x') + '.' + ext;
+    const fileName = options.customFileName
+      ? sanitizeFileName(options.customFileName) + '.' + ext
+      : 'clipforge-' + segment.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + exportSettings.aspectRatio.replace(':', 'x') + '.' + ext;
     return { url: createManagedObjectURL(blob), fileName };
   };
 
-  if (video.file && typeof VideoEncoder !== 'undefined' && audioSettings.videoVolume === 100) {
+  const hasCustomMusic = Boolean(options.customAudio && options.customAudio.clips.length > 0);
+  const canFastEncode =
+    Boolean(video.file) &&
+    typeof VideoEncoder !== 'undefined' &&
+    audioSettings.videoVolume === 100 &&
+    !hasCustomMusic;
+
+  if (canFastEncode && video.file) {
     const { encodeSegment } = await import('./encodeSegment');
     const blob = await encodeSegment(video.file, options, mimeType, bitrate, canvas, paint);
     if (blob) return finish(blob);
@@ -86,16 +104,45 @@ export async function renderClipToBlob(options: RenderOptions) {
   source.preload = 'auto';
   const stream = canvas.captureStream(exportSettings.fps);
   let audio: AudioContext | undefined;
+  let musicSource: AudioBufferSourceNode | undefined;
   let recorder: MediaRecorder | undefined;
   const visibility = new AbortController();
   try {
-    // Real-time fallback for browsers without the needed WebCodecs codecs.
-    if (typeof AudioContext !== 'undefined' && !audioSettings.isMuted) {
+    // Real-time mixer path (also used whenever edited songs or custom audio volume are active).
+    const needAudioMix = typeof AudioContext !== 'undefined' && (!audioSettings.isMuted || hasCustomMusic);
+    let musicBuffer: AudioBuffer | null = null;
+    if (needAudioMix) {
       audio = new AudioContext();
       const destination = audio.createMediaStreamDestination();
-      const gain = audio.createGain();
-      gain.gain.value = audioSettings.videoVolume / 100;
-      audio.createMediaElementSource(source).connect(gain).connect(destination);
+
+      if (!audioSettings.isMuted) {
+        const gain = audio.createGain();
+        gain.gain.value = audioSettings.videoVolume / 100;
+        audio.createMediaElementSource(source).connect(gain).connect(destination);
+      } else {
+        source.muted = true;
+      }
+
+      if (hasCustomMusic && options.customAudio) {
+        const clipLen = Math.max(0.2, segment.end - segment.start);
+        musicBuffer = await renderSequenceToBuffer(
+          options.customAudio.clips,
+          options.customAudio.assets,
+          {
+            targetDuration: clipLen,
+            startOffset: getMusicStartOffset(segment.start, options.customAudio.mixMode),
+            loop: options.customAudio.loop,
+            masterVolume: options.customAudio.masterVolume,
+            sampleRate: audio.sampleRate,
+          }
+        );
+        if (musicBuffer) {
+          musicSource = audio.createBufferSource();
+          musicSource.buffer = musicBuffer;
+          musicSource.connect(destination);
+        }
+      }
+
       destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
       await audio.resume();
     } else source.muted = true;
@@ -117,6 +164,9 @@ export async function renderClipToBlob(options: RenderOptions) {
     const stopped = new Promise<void>(resolve => { recorder!.onstop = () => resolve(); });
     draw();
     recorder.start();
+    if (musicSource && audio) {
+      musicSource.start(audio.currentTime);
+    }
     await source.play();
     let previousTime = -1;
     let lastChange = performance.now();
@@ -159,6 +209,9 @@ export async function renderClipToBlob(options: RenderOptions) {
   } finally {
     source.pause();
     visibility.abort();
+    if (musicSource) {
+      try { musicSource.stop(); } catch { /* ignore */ }
+    }
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     stream.getTracks().forEach(track => track.stop());
     if (audio) void audio.close().catch(() => {});
