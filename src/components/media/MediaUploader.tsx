@@ -1,349 +1,187 @@
-import React, { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Upload,
-  Sparkles,
-  Film,
-  AlertCircle,
-  PlayCircle,
-  ArrowRight,
-  Scissors,
-  Video,
+  AlertCircle, ArrowRight, Check, CircleHelp, Clapperboard, CloudUpload, Download,
+  FileVideo, Link2, LoaderCircle, LockKeyhole, Play, Scissors, SlidersHorizontal, Upload, X,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/editorStore';
 import { useTimelineStore } from '../../store/timelineStore';
 import { extractVideoMetadata } from '../../services/video/metadataService';
-import { generateThumbnails } from '../../services/video/thumbnailService';
-import { extractWaveform } from '../../services/video/waveformService';
-import { createDemoVideoBlob } from '../../utils/sampleVideo';
 import { isYouTubeLink, loadWebVideo, localImporter } from '../../services/video/youtubeService';
+import { splitVideo } from '../../utils/clips';
+import { Brand, Dialog } from '../layout/Chrome';
 
-export const MediaUploader: React.FC = () => {
-  const { setVideo, setIsProcessingAI, aiStatusText } = useEditorStore();
-  const { resetTimeline, setThumbnails, setWaveform } = useTimelineStore();
-
-  const [activeTab, setActiveTab] = useState<'local' | 'youtube'>('local');
-  const [urlInput, setUrlInput] = useState('');
-  const [quality, setQuality] = useState(1080);
-  const importRef = useRef<AbortController | null>(null);
-  const youtube = isYouTubeLink(urlInput);
-  const [isDragging, setIsDragging] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const processVideoFile = async (
-    file: File | Blob,
-    customName?: string,
-    signal?: AbortSignal
-  ) => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setIsProcessingAI(true, 'Analyzing video & generating frames...');
-
-    try {
-      const meta = await extractVideoMetadata(file, customName, {
-        signal, maxDuration: activeTab === 'youtube' ? 3 * 3600 : undefined,
-      });
-      // BatchClipperStudio builds the complete 30-second sequence from the actual duration.
-      resetTimeline(meta.duration);
-      setVideo(meta);
-
-      // Background thumbnail & waveform generation
-      generateThumbnails(meta.url, meta.duration)
-        .then((frames) => { if (useEditorStore.getState().video?.url === meta.url) setThumbnails(frames); })
-        .catch(console.error);
-
-      extractWaveform(file)
-        .then((wf) => { if (useEditorStore.getState().video?.url === meta.url) setWaveform(wf); })
-        .catch(console.error);
-
-      setIsProcessingAI(false);
-    } catch (err: unknown) {
-      if (!signal?.aborted) setErrorMessage((err as Error)?.message || 'Failed to process video file.');
-      setIsProcessingAI(false);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      processVideoFile(file);
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      processVideoFile(file);
-    }
-  };
-
-  const handleLoadDemo = async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setIsProcessingAI(true, 'Generating demo video for testing...');
-    try {
-      const { file } = await createDemoVideoBlob();
-      await processVideoFile(file);
-    } catch (err: unknown) {
-      setErrorMessage((err as Error)?.message || 'Failed to generate demo video.');
-      setIsProcessingAI(false);
-      setIsLoading(false);
-    }
-  };
-
-  const handleUrlSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!urlInput.trim() || isLoading || importRef.current) return;
-    const controller = new AbortController();
-    importRef.current = controller;
-    setIsLoading(true);
-    setErrorMessage(null);
-    setIsProcessingAI(true, 'Connecting to video host');
-    try {
-      const { file, name } = await loadWebVideo(
-        urlInput.trim(), status => setIsProcessingAI(true, status), controller.signal, quality
-      );
-      await processVideoFile(file, name, controller.signal);
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        setErrorMessage(err instanceof Error ? err.message : 'Could not import this link.');
-      }
-    } finally {
-      importRef.current = null;
-      setIsProcessingAI(false);
-      setIsLoading(false);
-    }
-  };
-
+function Showcase({ start, disabled }: { start: (part: number) => void; disabled: boolean }) {
+  const [focus, setFocus] = useState(1);
   return (
-    <div className="flex-1 flex flex-col items-center justify-start p-4 sm:p-6 bg-zinc-950/60 select-none overflow-y-auto">
-      <div className="w-full max-w-2xl flex flex-col items-center my-auto">
-        {/* Top Mode Tabs: Local Upload vs YouTube URL */}
-        <div className="flex items-center gap-2 p-1 rounded-xl bg-zinc-900 border border-zinc-800 mb-5 shadow-lg">
-          <button
-            disabled={isLoading}
-            onClick={() => { setActiveTab('local'); setErrorMessage(null); }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              activeTab === 'local'
-                ? 'bg-purple-600 text-white shadow-sm'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Film className="w-3.5 h-3.5" />
-            <span>Local Video File</span>
+    <div className="showcase" aria-label="Alpine demo clips">
+      <div className="reel" onMouseLeave={() => setFocus(1)}>
+        {['Mountain peak', 'Snowboard', 'Sunset'].map((name, index) => (
+          <button key={name} disabled={disabled} aria-label={'Open demo clip ' + (index + 1) + ' – ' + name}
+            className={'poster shot-' + index} onMouseEnter={() => setFocus(index)}
+            onFocus={() => setFocus(index)} onBlur={() => setFocus(1)} onClick={() => start(index)}>
+            <span className="poster-index">CLIP 0{index + 1}</span>
+            <span className="poster-bottom"><Play fill="currentColor" />00:30</span>
           </button>
-
-          <button
-            disabled={isLoading}
-            onClick={() => { setActiveTab('youtube'); setErrorMessage(null); }}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              activeTab === 'youtube'
-                ? 'bg-purple-600 text-white shadow-sm'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Video className="w-4 h-4 text-rose-400" />
-            <span>YouTube & Web Link</span>
-          </button>
-        </div>
-
-        {/* Tab 1: Local File Upload */}
-        {activeTab === 'local' && (
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            className={`w-full border-2 border-dashed rounded-2xl p-8 flex flex-col items-center text-center transition-all duration-200 ${
-              isDragging
-                ? 'border-purple-500 bg-purple-500/10 scale-[1.01]'
-                : 'border-zinc-800 bg-zinc-900/40 hover:border-zinc-700 hover:bg-zinc-900/60'
-            }`}
-          >
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-purple-600/30 to-indigo-600/30 border border-purple-500/30 flex items-center justify-center mb-4 shadow-inner">
-              <Upload className="w-8 h-8 text-purple-400 animate-bounce" />
-            </div>
-
-            <h2 className="text-xl font-bold text-white mb-1.5">Upload Local Video</h2>
-            <p className="text-sm text-zinc-400 max-w-md mb-6 leading-relaxed">
-              Select any MP4, MOV, or WebM from your device. It will automatically be reframed
-              and cut into shorts ready for export.
-            </p>
-
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              accept="video/mp4,video/webm,video/quicktime,video/mov,video/*"
-              className="hidden"
-            />
-
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isLoading}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-600/25 transition disabled:opacity-50"
-              >
-                <Film className="w-4 h-4" />
-                <span>Browse Files</span>
-              </button>
-
-              <button
-                onClick={handleLoadDemo}
-                disabled={isLoading}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 shadow-md transition disabled:opacity-50"
-              >
-                <Sparkles className="w-4 h-4 text-purple-400" />
-                <span>Try Demo Video</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3 mt-6 pt-5 border-t border-zinc-800/80 text-xs text-zinc-500">
-              <span>Supports MP4, MOV, WebM</span>
-              <span>•</span>
-              <span>100% In-Browser</span>
-              <span>•</span>
-              <span>Instant Auto-Cut</span>
-            </div>
-          </div>
-        )}
-
-        {/* Tab 2: YouTube / Web Link Import */}
-        {activeTab === 'youtube' && (
-          <div className="w-full border-2 border-zinc-800 bg-zinc-900/40 rounded-2xl p-8 flex flex-col items-center text-center">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-rose-600/30 to-purple-600/30 border border-rose-500/30 flex items-center justify-center mb-4 shadow-inner">
-              <Video className="w-8 h-8 text-rose-400" />
-            </div>
-
-            <h2 className="text-xl font-bold text-white mb-1.5">Import a video link</h2>
-            <p className="text-sm text-zinc-400 max-w-md mb-6 leading-relaxed">
-              {localImporter
-                ? 'Paste a YouTube video or a direct MP4, WebM or MOV link. The video opens in the editor as 30-second shorts.'
-                : 'Paste a direct MP4, WebM or MOV link that allows browser access. YouTube imports need the local app.'}
-            </p>
-
-            <form onSubmit={handleUrlSubmit} className="w-full max-w-lg flex flex-col gap-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="flex-1 min-w-0 relative">
-                  <input
-                    type="url"
-                    value={urlInput}
-                    disabled={isLoading}
-                    aria-label="Video URL"
-                    autoComplete="off"
-                    onChange={(e) => { setUrlInput(e.target.value); setErrorMessage(null); }}
-                    placeholder={localImporter ? 'YouTube or direct video URL' : 'https://example.com/video.mp4'}
-                    required
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={isLoading || !urlInput.trim() || (youtube && !localImporter)}
-                  className="px-5 py-2.5 rounded-xl font-semibold text-sm bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 shadow-lg shadow-purple-600/25 transition disabled:opacity-50 shrink-0"
-                >
-                  <span>Import & Cut</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {youtube && localImporter && (
-                <label className="flex gap-2 items-center justify-center text-xs text-zinc-300">
-                  Maximum quality
-                  <select className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5"
-                    disabled={isLoading} value={quality} onChange={e => setQuality(Number(e.target.value))}>
-                    <option value={1080}>1080p</option>
-                    <option value={720}>720p</option>
-                    <option value={360}>360p</option>
-                  </select>
-                </label>
-              )}
-              <p className="text-xs leading-relaxed text-zinc-400">
-                {youtube && !localImporter
-                  ? 'Start ClipForge locally with pnpm dev or upload your original file.'
-                  : 'Use videos you have permission to download. Up to 3 hours and 6 GiB.'}
-              </p>
-            </form>
-          </div>
-        )}
-
-        {/* Loading state indicator */}
-        {isLoading && (
-          <div className="mt-5 w-full flex items-center justify-center gap-3 px-5 py-3 rounded-xl bg-purple-950/60 border border-purple-800/60 text-purple-200 text-xs">
-            <div className="w-4 h-4 border-2 border-purple-400/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
-            <span role="status" className="font-medium">
-              {aiStatusText || 'Reading video details…'}
-            </span>
-            {activeTab === 'youtube' && (
-              <button type="button" onClick={() => importRef.current?.abort()}
-                className="ml-auto rounded-lg px-3 py-1.5 bg-zinc-950/60 hover:bg-zinc-800 text-white">
-                Cancel
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Error message */}
-        {errorMessage && (
-          <div className="mt-5 w-full flex items-center gap-2 px-4 py-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-            <div role="alert" className="break-words min-w-0">
-              {errorMessage}
-              {activeTab === 'youtube' && youtube && (
-                <p className="mt-1 text-zinc-200">
-                  For your own uploads, download a copy from{' '}
-                  <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer"
-                    className="underline">YouTube Studio</a>.
-                </p>
-              )}
-            </div>
-            {activeTab === 'youtube' && (
-              <button type="button" onClick={() => { setActiveTab('local'); setErrorMessage(null); }}
-                className="ml-auto underline shrink-0">Upload file</button>
-            )}
-          </div>
-        )}
-
-        {/* Feature Highlights */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full mt-6">
-          <div className="p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/60 flex items-start gap-2.5">
-            <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400 shrink-0">
-              <Scissors className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-semibold text-zinc-200">1-Click Auto-Cut</h4>
-              <p className="text-[11px] text-zinc-400">Instantly splits long video into ready-to-post shorts.</p>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/60 flex items-start gap-2.5">
-            <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-              <PlayCircle className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-semibold text-zinc-200">Smart 9:16 Framing</h4>
-              <p className="text-[11px] text-zinc-400">Subject centering, blurred background & custom fonts.</p>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-zinc-900/30 border border-zinc-800/60 flex items-start gap-2.5">
-            <div className="p-1.5 rounded-lg bg-pink-500/10 text-pink-400 shrink-0">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="text-xs font-semibold text-zinc-200">Batch MP4 Export</h4>
-              <p className="text-[11px] text-zinc-400">Download all cut shorts at once directly in browser.</p>
-            </div>
-          </div>
+        ))}
+      </div>
+      <div className="ruler" aria-hidden="true">
+        <div className="ticks">{['00:00', '00:30', '01:00', '01:30'].map(t => <span key={t}>{t}</span>)}</div>
+        <div className="strip">
+          {[0, 1, 2].map(i => <div key={i} className={focus === i ? 'marked' : ''}>
+            {[0, 1, 2, 3].map(n => <span key={n} className={'shot-' + i} />)}
+          </div>)}
+          <i /><i />
         </div>
       </div>
     </div>
   );
-};
+}
+
+export function MediaUploader() {
+  const [mode, setMode] = useState<'file' | 'url'>('file');
+  const [link, setLink] = useState('');
+  const [quality, setQuality] = useState(1080);
+  const [status, report] = useState('');
+  const [error, setError] = useState('');
+  const [help, setHelp] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const job = useRef<AbortController | null>(null);
+  const youtube = isYouTubeLink(link);
+  const busy = Boolean(status);
+
+  useEffect(() => {
+    function paste(e: ClipboardEvent) {
+      if (help || job.current || e.target instanceof HTMLInputElement) return;
+      const text = e.clipboardData?.getData('text/plain').trim();
+      if (text && /^https?:\/\//i.test(text)) {
+        e.preventDefault();
+        setLink(text); setMode('url'); setError('');
+        requestAnimationFrame(() => field.current?.focus());
+      }
+    }
+    document.addEventListener('paste', paste);
+    return () => document.removeEventListener('paste', paste);
+  }, [help]);
+
+  async function open(source: File | 'web' | 'demo', part = 0) {
+    if (job.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    job.current = controller;
+    setError('');
+    report('Opening video…');
+    try {
+      let media: File;
+      if (source === 'web') {
+        media = (await loadWebVideo(link, report, signal, quality)).file;
+      } else if (source === 'demo') {
+        const res = await fetch('/alpine-session.mp4', { signal });
+        if (!res.ok) throw new Error('Could not open the demo. Try a local video.');
+        media = new File([await res.blob()], 'Alpine Session.mp4', { type: 'video/mp4' });
+      } else {
+        media = source;
+      }
+      report('Reading video frames…');
+      const meta = await extractVideoMetadata(media, media.name, { signal, maxDuration: source === 'web' ? 10800 : undefined });
+      const clips = splitVideo(meta.duration);
+      const timeline = useTimelineStore.getState();
+      timeline.resetTimeline(meta.duration);
+      timeline.setSegments(clips);
+      timeline.setActiveSegmentId((clips[part] || clips[0]).id);
+      useEditorStore.getState().setVideo(meta);
+    } catch (err) {
+      if (!signal.aborted) setError(err instanceof Error ? err.message : 'Could not open this video.');
+    } finally {
+      job.current = null;
+      report('');
+    }
+  }
+
+  function switchMode(tab: 'file' | 'url') {
+    setMode(tab); setError('');
+    if (tab === 'url') requestAnimationFrame(() => field.current?.focus());
+  }
+  return (
+    <div className="home">
+      <header className="home-head">
+        <Brand />
+        <nav>
+          <button className="plain" onClick={() => setHelp(true)} aria-label="How it works">
+            <CircleHelp /><span>How it works</span>
+          </button>
+          <button className="secondary" disabled={busy} onClick={() => open('demo', 1)}><Play fill="currentColor" />Try demo</button>
+        </nav>
+      </header>
+      <main className="intro">
+        <section className="intake">
+          <h1>One video.<br /><em>Many shorts.</em></h1>
+          <p className="subhead">Split a long video into 30-second clips. Style them all at once and export in a single batch.</p>
+          <div className="import-panel" aria-busy={busy}>
+            <div className="import-tabs" role="group" aria-label="Video source">
+              <button disabled={busy} aria-pressed={mode === 'file'} onClick={() => switchMode('file')}><Upload />Upload file</button>
+              <button disabled={busy} aria-pressed={mode === 'url'} onClick={() => switchMode('url')}><Link2 />Paste link</button>
+            </div>
+            <input hidden type="file" accept="video/mp4,video/webm,video/quicktime,video/*,.mov" ref={file}
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f); }} />
+            {busy ? (
+              <div className="loading-source">
+                <LoaderCircle className="spinning" /><span role="status">{status}</span>
+                <button className="secondary" onClick={() => job.current?.abort()}><X />Cancel</button>
+              </div>
+            ) : mode === 'file' ? (
+              <button className={'drop' + (dragging ? ' over' : '')}
+                onClick={() => file.current?.click()}
+                onDragOver={e => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={e => {
+                  e.preventDefault(); setDragging(false);
+                  const f = e.dataTransfer.files[0]; if (f) open(f);
+                }}>
+                <CloudUpload />
+                <strong>{dragging ? 'Release to import' : 'Drop your video here'}</strong>
+                <small>MP4, MOV or WebM · Up to 3 hours</small>
+                <span className="primary">Choose file <ArrowRight /></span>
+              </button>
+            ) : (
+              <form className="link-form" onSubmit={e => { e.preventDefault(); if (link.trim()) open('web'); }}>
+                <label htmlFor="link">Video URL</label>
+                <input id="link" ref={field} type="url" required autoComplete="off" value={link}
+                  placeholder={localImporter ? 'YouTube or direct video link' : 'https://example.com/video.mp4'}
+                  onChange={e => { setError(''); setLink(e.target.value); }} />
+                <small>{youtube && !localImporter ? 'Open ClipForge locally for YouTube imports.' :
+                  'Use a video you can download. Up to 3 hours and 6 GiB.'}</small>
+                <div className="actions">
+                  {youtube && localImporter && <select aria-label="Maximum quality" value={quality} onChange={e => setQuality(Number(e.target.value))}>
+                    {[1080, 720, 360].map(q => <option key={q} value={q}>Up to {q}p</option>)}
+                  </select>}
+                  <button className="primary" disabled={!link.trim() || (youtube && !localImporter)}>Import & cut <ArrowRight /></button>
+                </div>
+              </form>
+            )}
+            {error && <div className="notice" role="alert"><AlertCircle /><div>{error}
+              {mode === 'url' && <p>
+                {youtube && <>For your own uploads, try <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a>. </>}
+                <button onClick={() => switchMode('file')}>Upload a file</button>
+              </p>}</div></div>}
+          </div>
+        </section>
+        <Showcase disabled={busy} start={i => open('demo', i)} />
+      </main>
+      <footer className="home-foot">
+        <span><LockKeyhole />Your edits stay on this device</span>
+        <span><Check />No sign-up</span>
+      </footer>
+      {help && <Dialog title="How it works" dismiss={() => setHelp(false)}>
+        <ol className="instructions">
+          <li><FileVideo /><div><strong>Choose a video</strong><p>Drop in a file or paste a direct video link. The local app also supports authorized YouTube imports.</p></div></li>
+          <li><Scissors /><div><strong>Review the cuts</strong><p>ClipForge splits every 30 seconds. A final piece shorter than 1.5 seconds joins the last clip.</p></div></li>
+          <li><SlidersHorizontal /><div><strong>Style the batch</strong><p>Choose a ratio, frame and filter. Add a headline and drag it into place. Changes apply to all clips.</p></div></li>
+          <li><Download /><div><strong>Export your clips</strong><p>Save the current clip, a range or the entire set. Keep this tab open during export. Refreshing clears the session.</p></div></li>
+        </ol>
+        <button className="primary full" disabled={busy} onClick={() => { setHelp(false); open('demo', 1); }}><Clapperboard />Open demo in studio</button>
+      </Dialog>}
+    </div>
+  );
+}

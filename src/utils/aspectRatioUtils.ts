@@ -1,4 +1,5 @@
-import { AspectRatioType, CropRect } from '../types/video';
+import { rotatedBounds } from './videoTransform';
+import type { AspectRatioType, CropRect } from '../types/video';
 
 export const ASPECT_RATIOS: Record<AspectRatioType, { label: string; ratio: number; description: string; width: number; height: number }> = {
   '9:16': { label: '9:16', ratio: 9 / 16, description: 'TikTok / Reels / Shorts', width: 1080, height: 1920 },
@@ -14,13 +15,16 @@ export const ASPECT_RATIOS: Record<AspectRatioType, { label: string; ratio: numb
 export function computeInitialCrop(
   videoWidth: number,
   videoHeight: number,
-  aspectRatioType: AspectRatioType
+  aspectRatioType: AspectRatioType,
+  rotation = 0,
 ): CropRect {
   if (!videoWidth || !videoHeight) {
     return { x: 0, y: 0, width: 720, height: 1280, zoom: 1.0, rotation: 0 };
   }
 
-  const targetRatio = ASPECT_RATIOS[aspectRatioType]?.ratio || 9 / 16;
+  const target = ASPECT_RATIOS[aspectRatioType];
+  const bounds = rotatedBounds(target.width, target.height, rotation);
+  const targetRatio = bounds.width / bounds.height;
   const videoRatio = videoWidth / videoHeight;
 
   let cropW: number;

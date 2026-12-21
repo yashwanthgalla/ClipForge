@@ -1,4 +1,4 @@
-import { CropRect, VideoEffects } from '../types/video';
+import type { CropRect, VideoEffects } from '../types/video';
 
 export function normalizeAngle(angle: number): number {
   const rounded = Math.round(angle);
@@ -11,100 +11,50 @@ export function normalizeSignedAngle(angle: number): number {
   return a;
 }
 
-/**
- * Draws the blurred background video with matching rotation and flips,
- * scaled to guarantee full canvas coverage at any angle.
- */
+// Source-space bounds of the canvas for Crop and Blur. For a fit, use the
+// same calculation in reverse to bound the rotated video on the canvas.
+export function rotatedBounds(width: number, height: number, angle: number) {
+  const rad = angle * Math.PI / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  return { width: width * cos + height * sin, height: width * sin + height * cos };
+}
+
+function transform(ctx: CanvasRenderingContext2D, effects: VideoEffects) {
+  ctx.translate(ctx.canvas.width / 2, ctx.canvas.height / 2);
+  ctx.scale(effects.flipHorizontal ? -1 : 1, effects.flipVertical ? -1 : 1);
+  ctx.rotate(effects.rotation * Math.PI / 180);
+}
+
 export function drawTransformedBackground(
-  ctx: CanvasRenderingContext2D,
-  videoEl: HTMLVideoElement,
-  targetW: number,
-  targetH: number,
-  effects: Pick<VideoEffects, 'rotation' | 'flipHorizontal' | 'flipVertical'>
+  ctx: CanvasRenderingContext2D, source: CanvasImageSource, vw: number, vh: number, effects: VideoEffects,
 ) {
-  const vW = videoEl.videoWidth || 1280;
-  const vH = videoEl.videoHeight || 720;
-  const rad = ((effects.rotation || 0) * Math.PI) / 180;
-  const fx = effects.flipHorizontal ? -1 : 1;
-  const fy = effects.flipVertical ? -1 : 1;
-
-  const absCos = Math.abs(Math.cos(rad));
-  const absSin = Math.abs(Math.sin(rad));
-  const reqW = targetW * absCos + targetH * absSin;
-  const reqH = targetW * absSin + targetH * absCos;
-  const scaleBg = Math.max(reqW / vW, reqH / vH);
-
-  const bgW = vW * scaleBg;
-  const bgH = vH * scaleBg;
-
+  const { width, height } = ctx.canvas;
+  const bounds = rotatedBounds(width, height, effects.rotation);
+  const scale = Math.max(bounds.width / vw, bounds.height / vh) * 1.1;
   ctx.save();
-  ctx.filter = 'blur(30px) brightness(0.65)';
-  ctx.translate(targetW / 2, targetH / 2);
-  ctx.scale(fx, fy);
-  ctx.rotate(rad);
-  try {
-    ctx.drawImage(videoEl, -bgW / 2, -bgH / 2, bgW, bgH);
-  } catch {
-    ctx.restore();
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, targetW, targetH);
-    return;
-  }
+  transform(ctx, effects);
+  ctx.filter = 'blur(' + width / 35 + 'px) brightness(67%)';
+  ctx.drawImage(source, -vw * scale / 2, -vh * scale / 2, vw * scale, vh * scale);
   ctx.restore();
 }
 
-/**
- * Draws the foreground video frame with crop, zoom, rotation, and flips.
- * Uses identical math for both live preview and batch export.
- */
 export function drawTransformedForeground(
-  ctx: CanvasRenderingContext2D,
-  videoEl: HTMLVideoElement,
-  targetW: number,
-  targetH: number,
-  crop: CropRect,
-  effects: Pick<VideoEffects, 'rotation' | 'flipHorizontal' | 'flipVertical'>
+  ctx: CanvasRenderingContext2D, source: CanvasImageSource, vw: number, vh: number,
+  crop: CropRect, effects: VideoEffects,
 ) {
-  const vW = videoEl.videoWidth || 1280;
-  const vH = videoEl.videoHeight || 720;
-  const angle = effects.rotation || 0;
-  const norm = normalizeAngle(angle);
-  const rad = (angle * Math.PI) / 180;
-  const fx = effects.flipHorizontal ? -1 : 1;
-  const fy = effects.flipVertical ? -1 : 1;
-  const zoom = crop.zoom || 1.0;
-
-  ctx.translate(targetW / 2, targetH / 2);
-  ctx.scale(fx, fy);
-  ctx.rotate(rad);
-
-  const isQuarterTurn = norm === 90 || norm === 270;
-
-  if (isQuarterTurn) {
-    // When rotated 90°/270°, fit the full source frame cleanly into the rotated output bounds
-    const scale = Math.min(targetW / vH, targetH / vW) * zoom;
-    const dw = vW * scale;
-    const dh = vH * scale;
-    try {
-      ctx.drawImage(videoEl, 0, 0, vW, vH, -dw / 2, -dh / 2, dw, dh);
-    } catch {
-      // ignore draw errors while decoding
-    }
-    return;
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  transform(ctx, effects);
+  if (effects.backgroundMode === 'fill') {
+    const bounds = rotatedBounds(width, height, effects.rotation);
+    const dw = bounds.width * (crop.zoom || 1);
+    const dh = bounds.height * (crop.zoom || 1);
+    ctx.drawImage(source, crop.x, crop.y, crop.width, crop.height, -dw / 2, -dh / 2, dw, dh);
+  } else {
+    const bounds = rotatedBounds(vw, vh, effects.rotation);
+    const scale = Math.min(width / bounds.width, height / bounds.height);
+    ctx.drawImage(source, -vw * scale / 2, -vh * scale / 2, vw * scale, vh * scale);
   }
-
-  const sx = Math.max(0, crop.x);
-  const sy = Math.max(0, crop.y);
-  const sw = Math.min(crop.width || vW, vW - sx);
-  const sh = Math.min(crop.height || vH, vH - sy);
-
-  if (sw > 0 && sh > 0) {
-    const dw = targetW * zoom;
-    const dh = targetH * zoom;
-    try {
-      ctx.drawImage(videoEl, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-    } catch {
-      // ignore draw errors while decoding
-    }
-  }
+  ctx.restore();
 }

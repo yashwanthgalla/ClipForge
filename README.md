@@ -2,9 +2,11 @@
 
 ClipForge turns a video into 30-second clips in your browser. Choose a frame, aspect ratio, filter and headline once, then export all clips or a range. A final piece shorter than 1.5 seconds joins the previous clip. No ClipForge account, database or cloud video storage is required.
 
+![ClipForge home screen with the upload panel and three alpine demo clips](docs/import.webp)
+
 ## Run locally
 
-Install Node.js 22.12 or newer, pnpm and Python 3.11 or newer. From the project directory, run the following in PowerShell, Terminal or your editor.
+Install Node.js 22.12 or newer and pnpm. The optional local link importer also needs Python 3.11 or newer. You can skip `pnpm setup:import` to work with local files, the demo or direct links that support browser access.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -16,10 +18,23 @@ Open the localhost address printed by Vite. The setup command creates a project-
 
 ## Import and keep editing
 
-1. Open **YouTube & Web Link**. Paste a direct MP4, MOV or WebM address, or a single authorized YouTube watch, Shorts, embed or youtu.be link. Use the local file tab for files on your device.
-2. For YouTube, choose a quality ceiling of 360p, 720p or 1080p. The actual choice depends on available formats. Select **Import & Cut**. Cancel during download if needed.
-3. After the first frame decodes, the editor opens automatically. **Save source** downloads the full imported file before edits, at the imported quality. You can keep editing without re-uploading it.
-4. Use **Change Video** to start again. Refreshing the page clears the editing session.
+1. Choose **Try demo** for a silent 90-second sample, drop a video onto **Upload file**, or paste a URL anywhere on the home screen.
+2. **Paste link** accepts a direct MP4, MOV or WebM address, or a single authorized YouTube watch, Shorts, embed or youtu.be link. For YouTube, choose a quality ceiling of 360p, 720p or 1080p. Select **Import & cut**. You can cancel during download.
+3. The studio opens after the first frame decodes. **Save source** downloads the full imported file at the imported quality and leaves your edits open.
+4. Use **Change video** to start again. Refreshing the page clears the editing session.
+
+## Style and export
+
+![ClipForge studio showing the preview, clip strip and batch style controls](docs/studio.webp)
+
+- Select a thumbnail or press the left and right arrow keys to change clips. Use the space bar to play or pause when the page has focus. Escape closes the expanded preview.
+- **Style** starts with a centered 9:16 crop. Pan the crop to follow the subject, or use Blur, Black or Color to keep the full picture. Each setting applies to the batch.
+- **Rotate** turns the picture in 90° steps or one degree at a time and can mirror either axis. Rotation recenters the crop. Headlines stay upright.
+- In **Text**, type a headline, drag it in the preview and drag its corner to resize it. Numbering follows the source order, so a range starting at clip 8 begins with PART 8.
+- **Export clips** offers the current clip, all clips, the first ten when available, or an inclusive range. Check the output dimensions and format before exporting. Muting the preview and showing the composition grid have no effect on exported files.
+- Keep the tab open and allow multiple downloads. If the browser blocks a download, save it from the results list before closing the dialog. For long videos, smaller ranges reduce the memory and disk space needed for the finished files.
+
+ClipForge uses WebCodecs with Mediabunny to encode from source timestamps when supported. The real-time recorder fallback can vary in timing under load. Available codecs determine whether the browser produces MP4 or WebM. Try 720p if the device struggles with high resolutions.
 
 ### If a link fails
 
@@ -43,6 +58,7 @@ Use only media you have permission to download under the source platform's terms
 ## Check the project
 
 ```sh
+pnpm test
 pnpm lint
 pnpm build
 pnpm preview

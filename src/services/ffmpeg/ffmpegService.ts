@@ -3,127 +3,60 @@ import { useTimelineStore } from '../../store/timelineStore';
 import { useCaptionsStore } from '../../store/captionsStore';
 import { useExportStore } from '../../store/exportStore';
 import { renderClipToBlob } from './canvasRenderer';
-import { BatchItem } from '../../types/export';
+import type { TextOverlay } from '../../types/video';
+import type { BatchItem } from '../../types/export';
 
-export async function executeExport(): Promise<void> {
-  const {
-    video,
-    crop,
-    keyframes,
-    effects,
-    textOverlays,
-  } = useEditorStore.getState();
+export type LayersAt = (partNumber: number) => TextOverlay[];
 
-  const { segments, activeSegmentId, audioSettings } = useTimelineStore.getState();
-  const { subtitles, style: captionStyle, enabled: captionsEnabled } = useCaptionsStore.getState();
-  const { settings, setProgress, cancelRequested } = useExportStore.getState();
-
-  if (!video) throw new Error('No video loaded to export.');
-
-  const activeSegment = segments.find((s) => s.id === activeSegmentId) || segments[0];
-
-  setProgress({
-    isExporting: true,
-    progress: 0,
-    statusText: 'Preparing export pipeline...',
-    error: undefined,
-    downloadUrl: undefined,
-    batchDownloads: undefined,
-  });
-
+export async function executeExport(first: number, last: number, layersAt: LayersAt) {
+  const { video, crop, keyframes, effects, aspectRatio } = useEditorStore.getState();
+  const { segments, audioSettings } = useTimelineStore.getState();
+  const { subtitles, style: captionStyle, enabled } = useCaptionsStore.getState();
+  const { settings, progress, setProgress } = useExportStore.getState();
+  if (!video || progress.isExporting || !segments[first-1] || !segments[last-1] || last < first) return;
+  const count = last - first + 1;
+  const files: BatchItem[] = [];
+  const shouldCancel = () => useExportStore.getState().cancelRequested;
+  setProgress({ isExporting: true, statusText: 'Preparing clips…', progress: 0, error: undefined });
   try {
-    if (settings.exportMode === 'all_clips_separate' && segments.length > 1) {
-      const batchList: BatchItem[] = [];
-
-      for (let i = 0; i < segments.length; i++) {
-        if (useExportStore.getState().cancelRequested) {
-          throw new Error('Batch export cancelled.');
-        }
-
-        const seg = segments[i];
-        const result = await renderClipToBlob({
-          video,
-          segment: seg,
-          baseCrop: seg.cropOverride || crop,
-          keyframes,
-          effects,
-          subtitles,
-          captionStyle,
-          burnSubtitles: captionsEnabled && settings.burnSubtitles,
-          textOverlays,
-          audioSettings,
-          exportSettings: settings,
-          onProgress: (p, status) => {
-            const overall = ((i + p / 100) / segments.length) * 100;
-            setProgress({
-              progress: overall,
-              statusText: `[Short ${i + 1}/${segments.length}: ${seg.name}] ${status}`,
-            });
-          },
-          shouldCancel: () => useExportStore.getState().cancelRequested,
-        });
-
-        batchList.push({ name: result.fileName, url: result.url });
-
-        // Trigger immediate individual download
-        triggerDownload(result.url, result.fileName);
-
-        // Small delay between batch downloads
-        await new Promise((r) => setTimeout(r, 400));
+    for (let number = first; number <= last; number++) {
+      if (shouldCancel()) throw new Error('Export cancelled.');
+      const segment = segments[number - 1];
+      const textOverlays = layersAt(number);
+      for (const layer of textOverlays) {
+        await document.fonts.load(layer.fontWeight + ' 32px ' + layer.fontFamily);
       }
-
-      setProgress({
-        isExporting: false,
-        progress: 100,
-        statusText: `All ${segments.length} shorts rendered & downloaded!`,
-        batchDownloads: batchList,
-      });
-    } else {
-      // Export active clip
+      const statusText = segment.name + '  ·  ' + (number - first + 1) + ' of ' + count;
+      setProgress({ statusText });
       const result = await renderClipToBlob({
-        video,
-        segment: activeSegment,
-        baseCrop: activeSegment.cropOverride || crop,
-        keyframes,
-        effects,
-        subtitles,
-        captionStyle,
-        burnSubtitles: captionsEnabled && settings.burnSubtitles,
-        textOverlays,
-        audioSettings,
-        exportSettings: settings,
-        onProgress: (progress, statusText) => {
-          setProgress({ progress, statusText });
+        video, segment, baseCrop: segment.cropOverride || crop, keyframes, effects,
+        subtitles, captionStyle, burnSubtitles: enabled && settings.burnSubtitles,
+        textOverlays, audioSettings, exportSettings: { ...settings, aspectRatio }, shouldCancel,
+        onProgress: p => {
+          const percent = Math.floor(((number - first) * 100 + p) / count);
+          if (percent !== useExportStore.getState().progress.progress) setProgress({ progress: percent });
         },
-        shouldCancel: () => useExportStore.getState().cancelRequested,
       });
-
-      setProgress({
-        isExporting: false,
-        progress: 100,
-        statusText: 'Rendering complete!',
-        downloadUrl: result.url,
-        downloadFileName: result.fileName,
-      });
-
-      // Immediate download
+      files.push({ name: result.fileName, url: result.url });
+      setProgress({ batchDownloads: [...files] });
+      if (shouldCancel()) throw new Error('Export cancelled.');
       triggerDownload(result.url, result.fileName);
     }
-  } catch (err: unknown) {
-    const errorMsg = (err as Error)?.message || 'Export failed.';
+    setProgress({ isExporting: false, progress: 100, statusText: 'Export complete' });
+  } catch (error) {
     setProgress({
-      isExporting: false,
-      error: errorMsg,
-      statusText: errorMsg,
+      isExporting: false, statusText: shouldCancel() ? 'Export cancelled' : 'Export interrupted',
+      error: shouldCancel() ? 'Any finished clips are available below.' :
+        error instanceof Error ? error.message : 'The browser could not export these clips.',
     });
   }
 }
 
-export function triggerDownload(url: string, fileName: string): void {
+export function triggerDownload(url: string, fileName: string) {
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
+  a.remove();
 }

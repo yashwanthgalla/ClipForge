@@ -1,329 +1,92 @@
-import React, { useEffect } from 'react';
-import {
-  X,
-  Download,
-  Settings,
-  Sparkles,
-  AlertCircle,
-  CheckCircle2,
-  Film,
-  Zap,
-} from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { useState } from 'react';
+import { AlertCircle, CheckCircle2, Download, LoaderCircle } from 'lucide-react';
 import { useExportStore } from '../../store/exportStore';
 import { useEditorStore } from '../../store/editorStore';
 import { useTimelineStore } from '../../store/timelineStore';
-import { executeExport, triggerDownload } from '../../services/ffmpeg/ffmpegService';
-import { ExportFps, ExportQuality, ExportResolution } from '../../types/export';
+import { Dialog } from '../layout/Chrome';
+import { executeExport, type LayersAt } from '../../services/ffmpeg/ffmpegService';
+import { outputSize, recorderFormat } from '../../services/ffmpeg/canvasRenderer';
+import { revokeManagedObjectURL } from '../../utils/memoryUtils';
+import type { ExportFps, ExportQuality, ExportResolution } from '../../types/export';
 
-export const ExportModal: React.FC = () => {
-  const {
-    isOpen,
-    closeExportModal,
-    settings,
-    setSettings,
-    progress,
-    requestCancel,
-    resetProgress,
-  } = useExportStore();
-
-  const { video, aspectRatio } = useEditorStore();
+export function ExportModal({ layersAt }: { layersAt: LayersAt }) {
+  const { closeExportModal, settings, setSettings, progress, requestCancel, cancelRequested, resetProgress } = useExportStore();
+  const aspectRatio = useEditorStore(s => s.aspectRatio);
   const { segments, activeSegmentId } = useTimelineStore();
+  const current = segments.findIndex(s => s.id === activeSegmentId) + 1;
+  const total = segments.length;
+  const [scope, setScope] = useState('all');
+  const [from, setFrom] = useState('1');
+  const [to, setTo] = useState(String(total));
+  const first = scope === 'current' ? current : scope === 'range' ? Number(from) : 1;
+  const last = scope === 'current' ? current : scope === 'range' ? Number(to) : scope === 'ten' ? Math.min(10, total) : total;
+  const valid = Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last <= total && first <= last;
+  const count = last - first + 1;
+  const format = recorderFormat().split(';')[0].slice(6).toUpperCase();
+  const { width, height } = outputSize({ ...settings, aspectRatio });
+  const busy = progress.isExporting;
+  const finished = Boolean(progress.error) || progress.progress === 100;
+  const files = progress.batchDownloads ?? [];
 
-  const activeSegment = segments.find((s) => s.id === activeSegmentId) || segments[0];
-  const clipDuration = activeSegment ? activeSegment.end - activeSegment.start : 10;
-
-  // Fire confetti upon 100% completion
-  useEffect(() => {
-    if (progress.progress === 100 && !progress.error) {
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#a855f7', '#ec4899', '#3b82f6', '#10b981'],
-        });
-      } catch {
-        // ignore
-      }
-    }
-  }, [progress.progress, progress.error]);
-
-  if (!isOpen) return null;
-
-  const handleStartExport = () => {
-    executeExport();
-  };
-
-  const handleClose = () => {
-    if (progress.isExporting) {
-      requestCancel();
-    }
+  function clear() {
+    files.forEach(item => revokeManagedObjectURL(item.url));
     resetProgress();
-    closeExportModal();
-  };
-
-  // Rough estimation of output file size (MB) based on bitrate & duration
-  const estimatedMb = (
-    ((settings.quality === 'high' ? 10 : settings.quality === 'medium' ? 5 : 2.5) *
-      clipDuration) /
-    8
-  ).toFixed(1);
+  }
+  function close() { if (!busy) { clear(); closeExportModal(); } }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm select-none">
-      <div className="w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
-        {/* Modal Header */}
-        <div className="h-14 border-b border-zinc-800 px-6 flex items-center justify-between bg-zinc-900/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-purple-600/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
-              <Download className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-bold text-sm text-white">Export Short Video</h3>
-              <p className="text-[11px] text-zinc-400">Browser-rendered MP4 video file</p>
-            </div>
-          </div>
-
-          <button
-            onClick={handleClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <Dialog title={busy ? 'Exporting clips' : finished ? progress.statusText : 'Export clips'} dismiss={close} busy={busy}>
+      {busy ? <div className="export-live">
+        <div className="inline-row"><span>{progress.statusText}</span><strong>{progress.progress}%</strong></div>
+        <progress max={100} value={progress.progress} aria-label="Export progress" />
+        <p className="modal-note">Keep this tab open. Each clip downloads separately. Allow multiple downloads if your browser asks.</p>
+        <button className="secondary full" disabled={cancelRequested} onClick={requestCancel}>
+          {cancelRequested ? <><LoaderCircle className="spinning" />Cancelling…</> : 'Cancel export'}
+        </button>
+      </div> : finished ? <>
+        <div className="receipt">
+          {progress.error ? <AlertCircle /> : <CheckCircle2 />}
+          <p>{progress.error || 'Your files are ready. If a download was blocked, save it below before closing this window.'}</p>
         </div>
-
-        {/* Modal Body */}
-        <div className="p-6 flex flex-col gap-5 text-xs text-zinc-300">
-          {/* Export Mode / Target */}
-          <div className="p-3.5 rounded-xl bg-zinc-900/60 border border-zinc-800 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Film className="w-4 h-4 text-purple-400" />
-              <div>
-                <span className="font-semibold text-white block">
-                  {settings.exportMode === 'all_clips_separate'
-                    ? `All ${segments.length} Clips (Batch Export)`
-                    : `Active Clip: ${activeSegment?.name || 'Clip 1'}`}
-                </span>
-                <span className="text-[11px] text-zinc-400">
-                  Duration: {clipDuration.toFixed(1)}s • Aspect Ratio: {aspectRatio}
-                </span>
-              </div>
-            </div>
-
-            {segments.length > 1 && (
-              <select
-                value={settings.exportMode}
-                onChange={(e) =>
-                  setSettings({ exportMode: e.target.value as typeof settings.exportMode })
-                }
-                disabled={progress.isExporting}
-                className="bg-zinc-800 border border-zinc-700 text-white rounded-lg px-2 py-1 text-[11px]"
-              >
-                <option value="active_clip">Active Clip Only</option>
-                <option value="all_clips_separate">All Clips Separately</option>
-              </select>
-            )}
-          </div>
-
-          {/* Configuration Settings */}
-          <div className="grid grid-cols-2 gap-3">
-            {/* Resolution */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-zinc-400 font-medium">Output Resolution</label>
-              <select
-                value={settings.resolution}
-                onChange={(e) =>
-                  setSettings({ resolution: e.target.value as ExportResolution })
-                }
-                disabled={progress.isExporting}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-white font-medium focus:border-purple-500"
-              >
-                <option value="720p">720p HD (Fast & Compact)</option>
-                <option value="1080p">1080p Full HD (Recommended)</option>
-                <option value="4k">4K Ultra HD (High Quality)</option>
-              </select>
-            </div>
-
-            {/* Frame Rate */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-zinc-400 font-medium">Frame Rate</label>
-              <select
-                value={settings.fps}
-                onChange={(e) =>
-                  setSettings({ fps: Number(e.target.value) as ExportFps })
-                }
-                disabled={progress.isExporting}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-white font-medium focus:border-purple-500"
-              >
-                <option value={24}>24 FPS (Cinematic)</option>
-                <option value={30}>30 FPS (Standard Social)</option>
-                <option value={60}>60 FPS (Ultra Smooth)</option>
-              </select>
-            </div>
-
-            {/* Encoding Quality */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-zinc-400 font-medium">Encoding Bitrate</label>
-              <select
-                value={settings.quality}
-                onChange={(e) =>
-                  setSettings({ quality: e.target.value as ExportQuality })
-                }
-                disabled={progress.isExporting}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-white font-medium focus:border-purple-500"
-              >
-                <option value="high">High Quality (12 Mbps)</option>
-                <option value="medium">Balanced (6 Mbps)</option>
-                <option value="low">Fast Draft (3 Mbps)</option>
-              </select>
-            </div>
-
-            {/* Estimated Size */}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-zinc-400 font-medium">Estimated File Size</label>
-              <div className="w-full bg-zinc-900/60 border border-zinc-800/80 rounded-xl px-3 py-2 text-zinc-300 font-mono flex items-center justify-between">
-                <span>~{estimatedMb} MB</span>
-                <span className="text-[10px] text-zinc-500">MP4</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Subtitles Burn-in Option */}
-          <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
-            <div>
-              <span className="font-semibold text-white block">Burn Subtitles on Video</span>
-              <span className="text-[11px] text-zinc-400">Permanently render styled captions</span>
-            </div>
-            <button
-              onClick={() => setSettings({ burnSubtitles: !settings.burnSubtitles })}
-              disabled={progress.isExporting}
-              className={`w-9 h-5 rounded-full transition-colors relative ${
-                settings.burnSubtitles ? 'bg-purple-600' : 'bg-zinc-800'
-              }`}
-            >
-              <div
-                className={`w-3.5 h-3.5 rounded-full bg-white absolute top-0.5 transition-transform ${
-                  settings.burnSubtitles ? 'translate-x-4' : 'translate-x-0.5'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Active Rendering Progress Display */}
-          {(progress.isExporting || progress.progress > 0) && (
-            <div className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-white flex items-center gap-2">
-                  {progress.progress === 100 ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <div className="w-3.5 h-3.5 border-2 border-purple-400/30 border-t-purple-400 rounded-full animate-spin" />
-                  )}
-                  {progress.statusText}
-                </span>
-                <span className="font-mono text-purple-400 font-bold">
-                  {Math.round(progress.progress)}%
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
-                <div
-                  style={{ width: `${progress.progress}%` }}
-                  className="h-full bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-500 transition-all duration-150"
-                />
-              </div>
-
-              {progress.error && (
-                <div className="flex items-center gap-1.5 text-rose-400 text-[11px] mt-1">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{progress.error}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Export Complete Download Card */}
-          {progress.downloadUrl && (
-            <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-800/60 flex items-center justify-between">
-              <div>
-                <span className="font-bold text-white block text-xs">Download Ready!</span>
-                <span className="text-[11px] text-emerald-300">
-                  {progress.downloadFileName || 'clipforge_short.mp4'}
-                </span>
-              </div>
-              <button
-                onClick={() =>
-                  triggerDownload(progress.downloadUrl!, progress.downloadFileName || 'short.mp4')
-                }
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Save Video</span>
-              </button>
-            </div>
-          )}
-
-          {/* Batch Export Complete List */}
-          {progress.batchDownloads && progress.batchDownloads.length > 0 && (
-            <div className="flex flex-col gap-2 p-3.5 rounded-xl bg-zinc-900 border border-zinc-800">
-              <span className="font-semibold text-white text-xs flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                Batch Export Complete ({progress.batchDownloads.length} Shorts Saved)
-              </span>
-              <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
-                {progress.batchDownloads.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-zinc-800/60 text-xs">
-                    <span className="truncate pr-2 font-mono text-[11px] text-zinc-300">{item.name}</span>
-                    <button
-                      onClick={() => triggerDownload(item.url, item.name)}
-                      className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-medium text-[10px] flex items-center gap-1 shrink-0"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Download</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+        {files.length > 0 && <div className="files">{files.map(file =>
+          <a key={file.url} href={file.url} download={file.name}><span>{file.name}</span><Download /></a>)}</div>}
+        <div className="actions end">
+          {progress.error && <button className="secondary" onClick={clear}>Export settings</button>}
+          <button className="primary" onClick={close}>Back to studio</button>
         </div>
-
-        {/* Modal Footer */}
-        <div className="h-16 border-t border-zinc-800 px-6 flex items-center justify-between bg-zinc-900/60">
-          <button
-            onClick={handleClose}
-            className="px-4 py-2 rounded-xl text-zinc-400 hover:text-white transition"
-          >
-            {progress.isExporting ? 'Cancel' : 'Close'}
-          </button>
-
-          {!progress.isExporting && progress.progress !== 100 && (
-            <button
-              onClick={handleStartExport}
-              disabled={!video}
-              className="px-5 py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/30 flex items-center gap-2 transition active:scale-95 disabled:opacity-50"
-            >
-              <Zap className="w-4 h-4 fill-white" />
-              <span>
-                {settings.exportMode === 'all_clips_separate' && segments.length > 1
-                  ? `Batch Export All (${segments.length}) Shorts`
-                  : 'Render & Download Short'}
-              </span>
-            </button>
-          )}
-
-          {progress.isExporting && (
-            <button
-              onClick={requestCancel}
-              className="px-4 py-2 rounded-xl bg-rose-950/60 text-rose-300 border border-rose-800 text-xs font-semibold hover:bg-rose-900/60 transition"
-            >
-              Cancel Rendering
-            </button>
-          )}
+      </> : <form className="export-form" onSubmit={e => {
+        e.preventDefault();
+        if (valid && format) void executeExport(first, last, layersAt);
+      }}>
+        <label>Clips to export
+          <select value={scope} onChange={e => setScope(e.target.value)}>
+            <option value="all">All clips ({total})</option>
+            <option value="current">Current clip ({current})</option>
+            {total >= 10 && <option value="ten">First 10 clips</option>}
+            <option value="range">Custom range</option>
+          </select>
+        </label>
+        {scope === 'range' && <div className="field-pair">
+          <label>From clip<input type="number" min={1} max={total} value={from} onChange={e => setFrom(e.target.value)} required /></label>
+          <label>To clip<input type="number" min={1} max={total} value={to} onChange={e => setTo(e.target.value)} required /></label>
+        </div>}
+        {!valid && <p role="alert">Choose clips 1 to {total} in ascending order.</p>}
+        <div className="field-pair">
+          <label>Resolution<select value={settings.resolution} onChange={e => setSettings({ resolution: e.target.value as ExportResolution })}>
+            <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>
+          </select></label>
+          <label>Target frame rate<select value={settings.fps} onChange={e => setSettings({ fps: Number(e.target.value) as ExportFps })}>
+            {[24,30,60].map(fps => <option value={fps} key={fps}>{fps} fps</option>)}
+          </select></label>
         </div>
-      </div>
-    </div>
+        <label>Quality<select value={settings.quality} onChange={e => setSettings({ quality: e.target.value as ExportQuality })}>
+          <option value="high">High · 10 Mbps</option><option value="medium">Balanced · 5 Mbps</option><option value="low">Compact · 2.5 Mbps</option>
+        </select></label>
+        <div className="export-spec">{format ? <>{format} · {width} × {height} · {aspectRatio}</> : 'Recording unavailable in this browser.'}</div>
+        <button className="primary full" disabled={!valid || !format}><Download />
+          {valid ? 'Export ' + count + (count === 1 ? ' clip' : ' clips') : 'Export clips'}
+        </button>
+      </form>}
+    </Dialog>
   );
-};
+}

@@ -85,7 +85,7 @@ const defaultEffects: VideoEffects = {
   rotation: 0,
   flipHorizontal: false,
   flipVertical: false,
-  backgroundMode: 'blur',
+  backgroundMode: 'fill',
   backgroundColor: '#000000',
 };
 
@@ -109,7 +109,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   playbackRate: 1,
   volume: 1,
   isMuted: false,
-  safeZone: 'tiktok',
+  safeZone: 'none',
   previewMode: 'split',
   effects: defaultEffects,
   textOverlays: [],
@@ -137,7 +137,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const initialCrop = computeInitialCrop(video.width, video.height, get().aspectRatio);
+    const initialCrop = computeInitialCrop(video.width, video.height, get().aspectRatio, get().effects.rotation);
     set({
       video,
       crop: initialCrop,
@@ -162,7 +162,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set({ aspectRatio });
       return;
     }
-    const newCrop = computeInitialCrop(video.width, video.height, aspectRatio);
+    const newCrop = computeInitialCrop(video.width, video.height, aspectRatio, get().effects.rotation);
     set((state) => ({
       aspectRatio,
       crop: newCrop,
@@ -196,7 +196,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   resetCrop: () => {
     const { video, aspectRatio } = get();
     if (!video) return;
-    const initial = computeInitialCrop(video.width, video.height, aspectRatio);
+    const initial = computeInitialCrop(video.width, video.height, aspectRatio, get().effects.rotation);
     get().setCrop(initial, true);
   },
 
@@ -225,9 +225,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPreviewMode: (previewMode) => set({ previewMode }),
 
   setEffects: (newEffects) => {
-    set((state) => ({
-      effects: { ...state.effects, ...newEffects },
-    }));
+    set((state) => {
+      const effects = { ...state.effects, ...newEffects };
+      const { video, aspectRatio } = state;
+      if (!video || effects.rotation === state.effects.rotation) return { effects };
+      const crop = computeInitialCrop(video.width, video.height, aspectRatio, effects.rotation);
+      return { effects, crop };
+    });
   },
 
   addTextOverlay: (overlayData) => {

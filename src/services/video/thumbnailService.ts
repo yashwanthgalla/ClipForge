@@ -1,70 +1,39 @@
-import { ThumbnailFrame } from '../../types/timeline';
+import type { ClipSegment } from '../../types/timeline';
 
-/**
- * Extracts a sequence of thumbnail frames across the video duration for filmstrip preview.
- * Highly optimized with fast timeouts for long (up to 3 hours) videos.
- */
-export async function generateThumbnails(
-  videoUrl: string,
-  duration: number,
-  count = 10
-): Promise<ThumbnailFrame[]> {
-  if (!duration || duration <= 0) return [];
-
-  const video = document.createElement('video');
-  video.src = videoUrl;
-  video.muted = true;
-  video.crossOrigin = 'anonymous';
-  video.preload = 'auto';
-
-  await new Promise<void>((resolve) => {
-    video.onloadeddata = () => resolve();
-    video.onerror = () => resolve();
-    setTimeout(resolve, 1000);
-  });
-
+// Seek through the visible page only. Changing pages releases its decoder.
+export function loadClipFrames(url: string, clips: ClipSegment[], show: (id: string, image: string) => void) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = 'auto';
   const canvas = document.createElement('canvas');
-  canvas.width = 100;
-  canvas.height = 56;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return [];
-
-  const thumbnails: ThumbnailFrame[] = [];
-  const safeCount = Math.min(10, count);
-  const step = duration / safeCount;
-
-  for (let i = 0; i < safeCount; i++) {
-    const time = Math.min(i * step, Math.max(0, duration - 0.5));
-    await new Promise<void>((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (!done) {
-          done = true;
-          resolve();
-        }
-      };
-
-      video.currentTime = time;
-      video.onseeked = () => {
-        try {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          thumbnails.push({
-            time,
-            dataUrl: canvas.toDataURL('image/jpeg', 0.5),
-          });
-        } catch {
-          // ignore
-        }
-        finish();
-      };
-      // 200ms timeout to prevent hanging on massive 3h seeks
-      setTimeout(finish, 200);
-    });
+  let index = 0;
+  function release() {
+    v.onseeked = v.onloadeddata = v.onerror = null;
+    v.removeAttribute('src');
+    v.load();
   }
-
-  // Cleanup video element
-  video.src = '';
-  video.load();
-
-  return thumbnails;
+  function next() {
+    const clip = clips[index];
+    if (!clip) return release();
+    v.currentTime = clip.start + Math.min(.5, (clip.end - clip.start) / 2);
+  }
+  v.onloadeddata = () => {
+    const scale = 240 / Math.max(v.videoWidth, v.videoHeight);
+    canvas.width = Math.max(1, Math.round(v.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(v.videoHeight * scale));
+    v.onseeked = () => {
+      if (ctx && v.readyState >= 2) {
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        show(clips[index].id, canvas.toDataURL('image/jpeg', .8));
+      }
+      index++;
+      next();
+    };
+    next();
+  };
+  v.onerror = release;
+  v.src = url;
+  return release;
 }
