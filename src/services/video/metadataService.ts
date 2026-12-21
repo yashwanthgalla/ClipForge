@@ -1,78 +1,55 @@
-import { VideoMetadata } from '../../types/video';
-import { createManagedObjectURL } from '../../utils/memoryUtils';
+import type { VideoMetadata } from '../../types/video';
+import { createManagedObjectURL, revokeManagedObjectURL } from '../../utils/memoryUtils';
 
-/**
- * Extracts comprehensive metadata from a video File or Blob
- */
-export async function extractVideoMetadata(file: File | Blob, customName?: string): Promise<VideoMetadata> {
+export function extractVideoMetadata(
+  file: File | Blob, customName?: string,
+  { signal, maxDuration = Infinity }: { signal?: AbortSignal; maxDuration?: number } = {},
+): Promise<VideoMetadata> {
   const url = createManagedObjectURL(file);
-
   return new Promise((resolve, reject) => {
     const video = document.createElement('video');
     video.preload = 'auto';
-    video.src = url;
     video.muted = true;
     video.playsInline = true;
+    let seekingEnd = false;
 
-    let resolved = false;
-
-    const onReady = () => {
-      if (resolved) return;
-      
-      const duration = video.duration || 10;
-      const width = video.videoWidth || 1920;
-      const height = video.videoHeight || 1080;
-      const aspectRatio = width / height;
-      const fps = 30;
-
-      const name = (file as File).name || customName || 'imported_video.mp4';
-      const size = file.size || 0;
-      const type = file.type || 'video/mp4';
-
-      resolved = true;
+    const timer = setTimeout(() => fail('Timed out reading video. Try a seekable MP4 or WebM.'), 30000);
+    function cleanup() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      video.onerror = video.onloadeddata = video.ondurationchange = video.onloadedmetadata = null;
+      video.removeAttribute('src');
+      video.load();
+    }
+    function fail(message: string) {
+      cleanup();
+      revokeManagedObjectURL(url);
+      reject(new Error(message));
+    }
+    function cancel() { fail('Import cancelled.'); }
+    function ready() {
+      const { duration, videoWidth: width, videoHeight: height } = video;
+      // Some browser recordings report Infinity until their final frame is sought.
+      if (duration === Infinity && !seekingEnd) {
+        seekingEnd = true;
+        video.currentTime = 1e9;
+        return;
+      }
+      if (video.readyState < 2) return;
+      if (!width || !height) return fail('This file has no playable video track. Try H.264 MP4 or VP9 WebM.');
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      if (duration > maxDuration) return fail('Choose a video up to ' + maxDuration / 3600 + ' hours long.');
+      cleanup();
       resolve({
-        name,
-        size,
-        type,
-        duration,
-        width,
-        height,
-        aspectRatio,
-        fps,
-        url,
-        file: file instanceof File ? file : undefined,
+        name: customName || (file instanceof File && file.name) || 'imported_video.mp4',
+        size: file.size, type: file.type, duration, width, height, aspectRatio: width / height,
+        fps: 30, url, file: file instanceof File ? file : undefined,
       });
-    };
-
-    video.onloadeddata = () => {
-      // Seek slightly to ensure frame is decoded
-      try {
-        video.currentTime = 0.001;
-      } catch {
-        // ignore
-      }
-      onReady();
-    };
-
-    video.onloadedmetadata = () => {
-      if (video.videoWidth > 0 && video.videoHeight > 0) {
-        onReady();
-      }
-    };
-
-    video.oncanplay = onReady;
-
-    video.onerror = () => {
-      if (!resolved) {
-        reject(new Error('Failed to load video file. Please check format (MP4, WebM, MOV supported).'));
-      }
-    };
-
-    // Timeout safety fallback after 5s
-    setTimeout(() => {
-      if (!resolved) {
-        onReady();
-      }
-    }, 5000);
+    }
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
+    video.onerror = () => fail('Your browser could not decode this video. Try H.264 MP4 or VP9 WebM.');
+    video.onloadedmetadata = video.ondurationchange = video.onloadeddata = ready;
+    video.src = url;
   });
 }

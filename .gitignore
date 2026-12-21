@@ -27,3 +27,8 @@ dist-ssr
 public/downloads/
 public/temp_yt.*
 *.part
+
+# Local video import tools
+.venv/
+__pycache__/
+*.pyc

@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useCallback } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import { ASPECT_RATIOS } from '../../utils/aspectRatioUtils';
 import { Crosshair, RotateCcw, ZoomIn, ZoomOut, Key } from 'lucide-react';
@@ -39,12 +39,8 @@ export const FrameSelector: React.FC<FrameSelectorProps> = ({
     initialCrop: typeof crop;
   } | null>(null);
 
-  if (!video || renderedVideoWidth <= 0 || renderedVideoHeight <= 0) {
-    return null;
-  }
-
   // Scale factors between actual video pixels and rendered display pixels
-  const scale = renderedVideoWidth / video.width;
+  const scale = video ? renderedVideoWidth / video.width : 0;
 
   // Convert crop rect in video pixels into display pixels
   const displayX = offsetX + crop.x * scale;
@@ -152,6 +148,10 @@ export const FrameSelector: React.FC<FrameSelectorProps> = ({
     },
     [activeHandle, isCustomRatio, scale, setCrop, targetRatio, video]
   );
+
+  if (!video || renderedVideoWidth <= 0 || renderedVideoHeight <= 0) {
+    return null;
+  }
 
   const handlePointerUp = (e: React.PointerEvent) => {
     if (activeHandle) {

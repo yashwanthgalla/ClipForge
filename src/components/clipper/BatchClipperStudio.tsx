@@ -254,7 +254,7 @@ export const BatchClipperStudio: React.FC = () => {
             </span>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2 ml-3 pl-3 border-l border-zinc-800 text-xs text-zinc-400">
+          <div className="hidden xl:flex items-center gap-2 ml-3 pl-3 border-l border-zinc-800 text-xs text-zinc-400">
             <span className="max-w-[180px] truncate text-zinc-300 font-medium">{video.name}</span>
             <span>•</span>
             <span className="font-mono text-purple-300 font-semibold">{formatTimeLong(duration)} Total</span>
@@ -266,6 +266,16 @@ export const BatchClipperStudio: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <a
+            href={video.url}
+            download={video.name}
+            aria-label="Save source"
+            title="Download the full video without edits"
+            className="flex items-center gap-1.5 text-xs text-zinc-300 hover:text-white py-1.5"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">Save source</span>
+          </a>
           <button
             onClick={resetEditor}
             className="text-xs text-zinc-400 hover:text-white px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 transition"
